@@ -1,14 +1,29 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useScroll,
+  useSpring,
+  useTransform,
+} from "motion/react";
 import AnimatedCharacter, {
   type CharacterRole,
 } from "@/components/AnimatedCharacter";
+import Cursor from "@/components/site/Cursor";
+import ScrollProgress from "@/components/site/ScrollProgress";
+import Magnetic from "@/components/site/Magnetic";
+import VelocityStrip from "@/components/site/VelocityStrip";
+import { Reveal, Stagger, staggerItem } from "@/components/site/Reveal";
+import ProjectsShowcase from "@/components/site/ProjectsShowcase";
+import AskPortfolio from "@/components/site/AskPortfolio";
+import ModeDial from "@/components/site/ModeDial";
 
-type Tilt = {
-  x: number;
-  y: number;
-};
+const ease = [0.22, 1, 0.36, 1] as const;
 
 const selves = [
   {
@@ -146,6 +161,8 @@ const jobs = [
   {
     date: "02/2025 — NOW",
     company: "Fraunhofer IEM",
+    // Put the PDF at public/certificates/fraunhofer-iem.pdf. Delete this line to hide the arrow.
+    certificate: "/certificates/fraunhofer-iem.pdf",
     role: "Student Assistant · GenAI / Applied AI",
     description:
       "Built and deployed production-near GenAI applications. Owned retrieval, reranking, ingestion and full-stack experiences.",
@@ -153,6 +170,8 @@ const jobs = [
   {
     date: "08/2024 — 01/2025",
     company: "safety innovation center",
+    // Put the PDF at public/certificates/safety-innovation-center.pdf. Delete this line to hide the arrow.
+    certificate: "/certificates/safety-innovation-center.pdf",
     role: "Working Student · AI / NLP",
     description:
       "Converted safety and regulatory PDFs into structured data; fine-tuned LLMs and built trusted RAG pipelines.",
@@ -160,6 +179,8 @@ const jobs = [
   {
     date: "07/2023 — 09/2023",
     company: "Heinz Nixdorf Institute",
+    // Put the PDF at public/certificates/heinz-nixdorf-institute.pdf. Delete this line to hide the arrow.
+    certificate: "/certificates/heinz-nixdorf-institute.pdf",
     role: "Research Assistant",
     description:
       "Designed the UI/UX and recommendation logic for an MBSE model-recommendation project.",
@@ -167,6 +188,8 @@ const jobs = [
   {
     date: "06/2020 — 07/2020",
     company: "DRDO",
+    // Put the PDF at public/certificates/drdo.pdf. Delete this line to hide the arrow.
+    certificate: "/certificates/drdo.pdf",
     role: "Research Intern",
     description:
       "Built predictive analytics models for the Coronavirus Prediction System.",
@@ -181,6 +204,8 @@ const projects = [
       "Graph RAG for prescriptive analytics in IoT manufacturing.",
     technologies: "Neo4j · FastAPI · React · OpenAI",
     result: "Master’s Thesis / Grade 1.7",
+    stat: "1.7",
+    statLabel: "MASTER’S THESIS GRADE",
   },
   {
     number: "02",
@@ -189,6 +214,8 @@ const projects = [
       "Multilingual retrieval across presentation archives.",
     technologies: "Qdrant · vLLM · Celery · OCR",
     result: "45 → 15 min / 100 slide deck",
+    stat: "3×",
+    statLabel: "FASTER: 45 → 15 MIN PER 100-SLIDE DECK",
   },
   {
     number: "03",
@@ -197,6 +224,8 @@ const projects = [
       "Bilingual RAG product explorer built for speed and clarity.",
     technologies: "Haystack · MongoDB · React · Docker",
     result: "8–10 min → under 30 sec",
+    stat: "<30s",
+    statLabel: "PER LOOKUP, DOWN FROM 8–10 MIN",
   },
   {
     number: "04",
@@ -205,6 +234,8 @@ const projects = [
       "Requirements generation and systems engineering at team scale.",
     technologies: "LangChain · RAG · PlantUML · FastAPI",
     result: "Scrum Master / 18-person team",
+    stat: "18",
+    statLabel: "PERSON TEAM, LED AS SCRUM MASTER",
   },
 ];
 
@@ -263,16 +294,149 @@ function AboutAnimatedFace() {
     );
   }
 
+/**
+ * The identity headline. Each mode change drops the old letters away and
+ * rolls the new ones up from behind a mask, one after another.
+ */
+function KineticTitle({ text, id }: { text: string; id: string }) {
+  const lines = text.split("\n");
+  let charIndex = 0;
+  return (
+    <h1 aria-label={text.replace("\n", " ")}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={id} className="kinetic" aria-hidden="true">
+          {lines.map((line, lineIndex) => (
+            <Fragment key={`${id}-${lineIndex}`}>
+              <span className="kinetic-line">
+                {line.split(" ").map((word, wordIndex) => (
+                  <Fragment key={`${id}-${lineIndex}-${wordIndex}`}>
+                    {wordIndex > 0 && " "}
+                    {/* Words stay whole so the browser never breaks inside one. */}
+                    <span className="kinetic-word">
+                      {word.split("").map((char) => {
+                        const delay = charIndex++ * 0.022;
+                        return (
+                          <motion.span
+                            key={`${id}-${charIndex}`}
+                            className="kinetic-char"
+                            initial={{ y: "105%", rotate: 8 }}
+                            animate={{ y: "0%", rotate: 0, transition: { delay, duration: 0.6, ease } }}
+                            exit={{ y: "-105%", rotate: -6, transition: { duration: 0.25, ease: "easeIn" } }}
+                          >
+                            {char}
+                          </motion.span>
+                        );
+                      })}
+                    </span>
+                  </Fragment>
+                ))}
+              </span>
+              {lineIndex < lines.length - 1 && <br />}
+            </Fragment>
+          ))}
+        </motion.span>
+      </AnimatePresence>
+    </h1>
+  );
+}
+
+/** Niharika's local time in Paderborn, so visitors know when she's awake. */
+function PaderbornClock() {
+  const [time, setTime] = useState("");
+  useEffect(() => {
+    const format = () => {
+      const now = new Date();
+      const clock = now.toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Europe/Berlin",
+      });
+      const hour = Number(clock.slice(0, 2));
+      const status = hour >= 8 && hour < 22 ? "AWAKE" : "PROBABLY ASLEEP";
+      setTime(`${clock} · ${status}`);
+    };
+    format();
+    const id = window.setInterval(format, 30000);
+    return () => window.clearInterval(id);
+  }, []);
+  return <span suppressHydrationWarning>{time}</span>;
+}
+
+type Flood = { key: number; x: number; y: number; color: string };
+
 export default function Home() {
   const [activeRole, setActiveRole] =
     useState<CharacterRole | null>(null);
   const [activeSkill, setActiveSkill] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [flood, setFlood] = useState<Flood | null>(null);
 
-  const [tilt, setTilt] = useState<Tilt>({
-    x: 0,
-    y: 0,
+  const heroRef = useRef<HTMLElement>(null);
+
+  // Pointer position over the hero, -1..1, smoothed with springs so every
+  // layer can follow it at its own depth without re-rendering React.
+  const pointerX = useMotionValue(0);
+  const pointerY = useMotionValue(0);
+  const px = useSpring(pointerX, { stiffness: 120, damping: 30 });
+  const py = useSpring(pointerY, { stiffness: 120, damping: 30 });
+
+  // Scroll progress through the hero, 0 at the top and 1 once it has left.
+  const { scrollYProgress: heroScroll } = useScroll({
+    target: heroRef,
+    offset: ["start start", "end start"],
   });
+
+  // Depth layers: further away = smaller movement.
+  const gridY = useTransform(heroScroll, [0, 1], [0, 120]);
+  const giantX = useTransform(px, [-1, 1], [18, -18]);
+  const giantY = useTransform(
+    [py, heroScroll] as const,
+    ([pointer, scroll]: number[]) => pointer * -10 + scroll * 380,
+  );
+  const labelX = useTransform(px, [-1, 1], [-5, 5]);
+  const copyX = useTransform(px, [-1, 1], [-8, 8]);
+  const copyY = useTransform(
+    [py, heroScroll] as const,
+    ([pointer, scroll]: number[]) => pointer * -4 - scroll * 160,
+  );
+  const quoteX = useTransform(px, [-1, 1], [12, -12]);
+  const quoteY = useTransform(heroScroll, [0, 1], [0, -260]);
+  const stageY = useTransform(heroScroll, [0, 1], [0, 220]);
+  const stageScale = useTransform(heroScroll, [0, 1], [1, 0.82]);
+  const fade = useTransform(heroScroll, [0, 0.7], [1, 0]);
+
+  // Showroom mode: when nobody has touched the hero for a few seconds, the
+  // figurine cycles through its four modes on its own, like a shop display.
+  const reduceMotion = useReducedMotion();
+  const [showroom, setShowroom] = useState(false);
+  const lastInteraction = useRef(Date.now());
+  const wake = () => {
+    lastInteraction.current = Date.now();
+    setShowroom(false);
+  };
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    const id = window.setInterval(() => {
+      const idle = Date.now() - lastInteraction.current > 6000;
+      const heroVisible = heroScroll.get() < 0.35;
+      setShowroom(idle && heroVisible);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [reduceMotion, heroScroll]);
+
+  useEffect(() => {
+    if (!showroom) return;
+    const id = window.setInterval(() => {
+      // Glance somewhere new with each mode, so the figurine looks around.
+      pointerX.set(Math.random() * 1.4 - 0.7);
+      pointerY.set(Math.random() * 0.8 - 0.4);
+      setActiveRole((current) => {
+        const index = current === null ? -1 : roleOrder.indexOf(current);
+        return roleOrder[(index + 1) % roleOrder.length];
+      });
+    }, 3200);
+    return () => window.clearInterval(id);
+  }, [showroom, pointerX, pointerY]);
 
   const activeIndex =
     activeRole === null
@@ -282,6 +446,13 @@ export default function Home() {
   const currentSelf = selves[activeIndex];
   const currentSkill = skills[activeSkill];
   const character = currentSelf;
+
+  /** Paint a circle of the new mode's colour out from wherever it was chosen. */
+  const floodFrom = (x: number, y: number, color: string) => {
+    const rect = heroRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setFlood({ key: Date.now(), x: x - rect.left, y: y - rect.top, color });
+  };
 
   /**
    * Change identity mode with the left and right arrow keys.
@@ -295,26 +466,26 @@ export default function Home() {
       ) {
         return;
       }
+      if ((event.target as HTMLElement)?.closest?.("input, textarea")) return;
+      wake();
 
       const currentRoleIndex =
         activeRole === null
           ? -1
           : roleOrder.indexOf(activeRole);
 
-      if (event.key === "ArrowRight") {
-        const nextIndex =
-          (currentRoleIndex + 1) % roleOrder.length;
-
-        setActiveRole(roleOrder[nextIndex]);
-      }
-
-      if (event.key === "ArrowLeft") {
-        const previousIndex =
-          currentRoleIndex <= 0
+      const nextIndex =
+        event.key === "ArrowRight"
+          ? (currentRoleIndex + 1) % roleOrder.length
+          : currentRoleIndex <= 0
             ? roleOrder.length - 1
             : currentRoleIndex - 1;
 
-        setActiveRole(roleOrder[previousIndex]);
+      setActiveRole(roleOrder[nextIndex]);
+
+      const rect = heroRef.current?.getBoundingClientRect();
+      if (rect && rect.bottom > 0) {
+        floodFrom(rect.left + rect.width / 2, rect.top + rect.height / 2, selves[nextIndex + 1].color);
       }
     };
 
@@ -328,28 +499,19 @@ export default function Home() {
   const handleHeroMouseMove = (
     event: React.MouseEvent<HTMLElement>,
   ) => {
+    wake();
     const rect = event.currentTarget.getBoundingClientRect();
-
-    const normalizedX =
-      (event.clientX - rect.left) / rect.width - 0.5;
-
-    const normalizedY =
-      (event.clientY - rect.top) / rect.height - 0.5;
-
-    setTilt({
-      x: normalizedX * 2,
-      y: normalizedY * 2,
-    });
+    pointerX.set(((event.clientX - rect.left) / rect.width - 0.5) * 2);
+    pointerY.set(((event.clientY - rect.top) / rect.height - 0.5) * 2);
   };
 
   const handleHeroMouseLeave = () => {
-    setTilt({
-      x: 0,
-      y: 0,
-    });
+    pointerX.set(0);
+    pointerY.set(0);
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <main
       className="site"
       style={
@@ -358,76 +520,127 @@ export default function Home() {
         } as React.CSSProperties
       }
     >
+      <Cursor />
+      <ScrollProgress />
+
       <section
         className="hero sculpture"
         id="home"
+        ref={heroRef}
         onMouseMove={handleHeroMouseMove}
         onMouseLeave={handleHeroMouseLeave}
       >
-        <div className="hero-grid" />
+        <motion.div className="hero-grid" style={{ y: gridY }} />
 
-        <header>
-          <a href="#home" className="wordmark">
+        {/* Colour flood when the mode changes */}
+        <AnimatePresence>
+          {flood && (
+            <motion.div
+              key={flood.key}
+              className="mode-flood"
+              style={{ left: flood.x, top: flood.y, background: flood.color }}
+              initial={{ scale: 0, opacity: 0.55 }}
+              animate={{ scale: 1, opacity: 0 }}
+              transition={{ duration: 1.1, ease }}
+              onAnimationComplete={() => setFlood(null)}
+              aria-hidden="true"
+            />
+          )}
+        </AnimatePresence>
+
+        <motion.header
+          initial={{ y: -30, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ duration: 0.8, delay: 0.2, ease }}
+        >
+          <a href="#home" className="wordmark" data-cursor="Top">
             NIHARIKA<span>.</span>
           </a>
 
           <nav aria-label="Main navigation">
-            <a href="#about">ABOUT</a>
-            <a href="#skills">SKILLS</a>
-            <a href="#work">WORK</a>
-            <a href="#projects">PROJECTS</a>
-            <a href="#play">PLAYGROUND</a>
+            {[
+              ["ABOUT", "#about"],
+              ["SKILLS", "#skills"],
+              ["WORK", "#work"],
+              ["PROJECTS", "#projects"],
+              ["PLAYGROUND", "#play"],
+            ].map(([label, href]) => (
+              <a key={href} href={href} className="roll-link">
+                <span data-text={label}>{label}</span>
+              </a>
+            ))}
           </nav>
 
-          <a
-            className="sayhi"
-            href="mailto:niharikaaggarwal7@gmail.com"
-          >
-            SAY HELLO ↗
-          </a>
-        </header>
+          <Magnetic strength={0.35}>
+            <a
+              className="sayhi"
+              href="mailto:niharikaaggarwal7@gmail.com"
+              data-cursor="Email"
+            >
+              SAY HELLO ↗
+            </a>
+          </Magnetic>
+        </motion.header>
 
-        <div className="hero-label">
+        <motion.div className="hero-label" style={{ x: labelX, opacity: fade }}>
           GENAI / AI ENGINEER
           <br />
-          PADERBORN, GERMANY
-        </div>
+          PADERBORN, GERMANY · <PaderbornClock />
+        </motion.div>
 
-        <div className="hero-giant" aria-hidden="true">
-          NI
-          <br />
-          HA
-          <br />
-          RI
-          <br />
-          KA
-        </div>
+        <motion.div className="hero-giant" style={{ x: giantX, y: giantY }} aria-hidden="true">
+          {["NI", "HA", "RI", "KA"].map((pair, index) => (
+            <Fragment key={pair}>
+              <motion.span
+                className="giant-line"
+                initial={{ x: "-40%", opacity: 0 }}
+                animate={{ x: "0%", opacity: 1 }}
+                transition={{ duration: 1.4, delay: 0.1 + index * 0.12, ease }}
+              >
+                {pair}
+              </motion.span>
+              {index < 3 && <br />}
+            </Fragment>
+          ))}
+        </motion.div>
 
-        <div className="identity-copy">
-          <span>{currentSelf.tag}</span>
+        <motion.div className="identity-copy" style={{ x: copyX, y: copyY, opacity: fade }}>
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={currentSelf.tag}
+              initial={{ opacity: 0, x: -12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+              transition={{ duration: 0.3 }}
+            >
+              {currentSelf.tag}
+            </motion.span>
+          </AnimatePresence>
 
-          <h1>
-            {currentSelf.title.split("\n").map((line, index) => (
-              <Fragment key={`${line}-${index}`}>
-                {line}
-                {index <
-                  currentSelf.title.split("\n").length - 1 && (
-                  <br />
-                )}
-              </Fragment>
-            ))}
-          </h1>
+          <KineticTitle text={currentSelf.title} id={currentSelf.id} />
 
-          <p>{currentSelf.sub}</p>
-        </div>
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={currentSelf.sub}
+              initial={{ opacity: 0, y: 8, filter: "blur(6px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -6, filter: "blur(6px)" }}
+              transition={{ duration: 0.4, delay: 0.15 }}
+            >
+              {currentSelf.sub}
+            </motion.p>
+          </AnimatePresence>
+        </motion.div>
 
-        <div
+        {/* Outer layer handles scroll parallax; the stage inside keeps its CSS 3D tilt. */}
+        <motion.div className="stage-parallax" style={{ y: stageY, scale: stageScale }}>
+        <motion.div
           className="sculpture-stage"
           style={
             {
-              "--px": tilt.x,
-              "--py": tilt.y,
-            } as React.CSSProperties
+              "--px": px,
+              "--py": py,
+            } as unknown as React.CSSProperties
           }
         >
           <div className="shadow-plane" />
@@ -440,7 +653,13 @@ export default function Home() {
             TURN THE DIAL ↗
           </div>
 
-          <div className="figurine-frame">
+          <motion.div
+            className="figurine-frame"
+            initial={{ clipPath: "inset(100% 0 0 0)" }}
+            animate={{ clipPath: "inset(0% 0 0 0)" }}
+            transition={{ duration: 1.2, delay: 0.35, ease }}
+            data-cursor="Hi!"
+          >
             <div className="frame-top">
               NIHARIKA
               <br />
@@ -457,12 +676,7 @@ export default function Home() {
                 } as React.CSSProperties
               }
             >
-              {/* <img
-                className={`figurine-motion ${character.motion}`}
-                src={character.src}
-                alt={`Animated 3D figurine of Niharika in ${character.id} mode`}
-              /> */}
-              <AnimatedCharacter role={activeRole} />
+              <AnimatedCharacter role={activeRole} lookX={px} lookY={py} />
 
               <RoleScene mode={character.id} />
             </div>
@@ -472,7 +686,7 @@ export default function Home() {
               <br />
               FULL STACK BUILDER
             </div>
-          </div>
+          </motion.div>
 
           {selves.slice(1).map((identity, roleIndex) => {
             const role = roleOrder[roleIndex];
@@ -493,13 +707,21 @@ export default function Home() {
                 style={
                   {
                     "--chip": identity.color,
+                    "--i": roleIndex,
                   } as React.CSSProperties
                 }
-                onClick={() =>
+                data-cursor={isSelected ? "Reset" : "Switch"}
+                onClick={(event) => {
+                  wake();
+                  floodFrom(
+                    event.clientX || event.currentTarget.getBoundingClientRect().left,
+                    event.clientY || event.currentTarget.getBoundingClientRect().top,
+                    isSelected ? selves[0].color : identity.color,
+                  );
                   setActiveRole((currentRole) =>
                     currentRole === role ? null : role,
-                  )
-                }
+                  );
+                }}
                 aria-pressed={isSelected}
                 aria-label={
                   isSelected
@@ -527,92 +749,103 @@ export default function Home() {
             <br />
             COLLECTOR’S EDITION
           </div>
-        </div>
+        </motion.div>
+        </motion.div>
 
-        <blockquote className="hero-quote">
-          “{currentSelf.quote}”
-        </blockquote>
+        <motion.blockquote className="hero-quote" style={{ x: quoteX, y: quoteY, opacity: fade }}>
+          <AnimatePresence mode="wait">
+            <motion.span
+              key={currentSelf.quote}
+              initial={{ opacity: 0, y: 14, filter: "blur(8px)" }}
+              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+              exit={{ opacity: 0, y: -10, filter: "blur(8px)" }}
+              transition={{ duration: 0.45 }}
+              style={{ display: "block" }}
+            >
+              “{currentSelf.quote}”
+            </motion.span>
+          </AnimatePresence>
+        </motion.blockquote>
 
-        <div className="hero-bottom">
-          <span>
-            MOVE YOUR CURSOR / USE ← → / CHOOSE A MODE
+        <motion.div className="hero-dial" style={{ y: quoteY, opacity: fade }}>
+          <ModeDial
+            index={activeIndex}
+            labels={["IDLE", "SYSTEMS", "AI", "BUILDER", "RESEARCH"]}
+            colors={selves.map((self) => self.color)}
+            onChange={(index) => {
+              wake();
+              setActiveRole(index === 0 ? null : roleOrder[index - 1]);
+            }}
+          />
+        </motion.div>
+
+        <motion.div className="hero-bottom" style={{ opacity: fade }}>
+          <span className={showroom ? "showroom-on" : ""}>
+            {showroom ? (
+              <>
+                <i className="showroom-dot" /> SHOWROOM MODE / MOVE YOUR CURSOR TO TAKE OVER
+              </>
+            ) : (
+              "MOVE YOUR CURSOR / USE ← → / CHOOSE A MODE"
+            )}
           </span>
 
-          <a href="#about">ENTER MY WORLD ↓</a>
-        </div>
+          <a href="#about" className="enter-link">
+            ENTER MY WORLD <span className="bob">↓</span>
+          </a>
+        </motion.div>
       </section>
 
       <section id="about" className="about">
         <div className="section-number">01 / ABOUT ME</div>
 
         <div className="about-intro">
-          <h2>
-            THE POINT IS
-            <br />
-            NOT <em>AI.</em>
-            <br />
-            THE POINT IS
-            <br />
-            WHAT IT
-            <br />
-            UNLOCKS.
-          </h2>
-          <div className="about-copy">
-  <AboutAnimatedFace />
+          <Reveal>
+            <h2>
+              THE POINT IS
+              <br />
+              NOT <em>AI.</em>
+              <br />
+              THE POINT IS
+              <br />
+              WHAT IT
+              <br />
+              UNLOCKS.
+            </h2>
+          </Reveal>
+          <Stagger className="about-copy">
+            <motion.div variants={staggerItem}>
+              <AboutAnimatedFace />
+            </motion.div>
 
-  <p>
-    I’m Niharika Aggarwal, an AI engineer and full-stack builder who is
-    happiest at the intersection of hard technical problems
-    and clear human experiences.
-  </p>
+            <motion.p variants={staggerItem}>
+              I’m Niharika Aggarwal, an AI engineer and full-stack builder who is
+              happiest at the intersection of hard technical problems
+              and clear human experiences.
+            </motion.p>
 
-  <p>
-    From industrial manufacturing to safety research, I make
-    systems that surface useful knowledge from messy reality.
-  </p>
+            <motion.p variants={staggerItem}>
+              From industrial manufacturing to safety research, I make
+              systems that surface useful knowledge from messy reality.
+            </motion.p>
 
-  <a href="mailto:niharikaaggarwal7@gmail.com">
-    LET’S WORK TOGETHER <b>↗</b>
-  </a>
-</div> {/* <div>
-            <p>
-              I’m Niharika Aggarwal, an AI engineer and full-stack
-              builder who is happiest at the intersection of
-              hard technical problems and clear human
-              experiences.
-            </p>
-
-            <p>
-              From industrial manufacturing to safety
-              research, I make systems that surface useful
-              knowledge from messy reality.
-            </p>
-
-            <a href="mailto:niharikaaggarwal7@gmail.com">
+            <motion.a variants={staggerItem} href="mailto:niharikaaggarwal7@gmail.com" data-cursor="Email">
               LET’S WORK TOGETHER <b>↗</b>
-            </a>
-          </div> */}
+            </motion.a>
+          </Stagger>
         </div>
 
         <div className="personal-strip" aria-hidden="true">
-  <div className="personal-strip-track">
-    <span>
-      GENAI / FULL STACK / RESEARCH / DESIGN / DEPLOY&nbsp;&nbsp;&nbsp;
-    </span>
-
-    <span>
-      GENAI / FULL STACK / RESEARCH / DESIGN / DEPLOY&nbsp;&nbsp;&nbsp;
-    </span>
-
-    <span>
-      GENAI / FULL STACK / RESEARCH / DESIGN / DEPLOY&nbsp;&nbsp;&nbsp;
-    </span>
-
-    <span>
-      GENAI / FULL STACK / RESEARCH / DESIGN / DEPLOY&nbsp;&nbsp;&nbsp;
-    </span>
-  </div>
-</div>
+          <VelocityStrip>
+            <div className="personal-strip-track">
+              {[0, 1, 2, 3].map((copy) => (
+                <span key={copy}>
+                  GENAI / FULL STACK / RESEARCH / DESIGN / DEPLOY&nbsp;&nbsp;&nbsp;
+                </span>
+              ))}
+            </div>
+          </VelocityStrip>
+        </div>
       </section>
 
       <section className="skills" id="skills">
@@ -621,14 +854,22 @@ export default function Home() {
         </div>
 
         <div className="skills-layout">
-          <h2>
-            I DON’T HAVE
-            <br />A “STACK.”
-            <br />I HAVE A<br />
-            <em>REPERTOIRE.</em>
-          </h2>
+          <Reveal>
+            <h2>
+              I DON’T HAVE
+              <br />A “STACK.”
+              <br />I HAVE A<br />
+              <em>REPERTOIRE.</em>
+            </h2>
+          </Reveal>
 
-          <div className="skill-console">
+          <motion.div
+            className="skill-console"
+            initial={{ opacity: 0, y: 60, rotate: 2 }}
+            whileInView={{ opacity: 1, y: 0, rotate: 0 }}
+            viewport={{ once: true, amount: 0.3 }}
+            transition={{ duration: 0.9, ease }}
+          >
             <div
               className="skill-tabs"
               role="tablist"
@@ -656,31 +897,44 @@ export default function Home() {
               ))}
             </div>
 
-            <div
+            <motion.div
               className="skill-cloud"
-              style={{
-                backgroundColor: currentSkill.color,
-              }}
+              animate={{ backgroundColor: currentSkill.color }}
+              transition={{ duration: 0.4 }}
             >
               <p>WHAT I REACH FOR WHEN I’M BUILDING</p>
-              <h3>{currentSkill.name}</h3>
+              <AnimatePresence mode="wait">
+                <motion.h3
+                  key={currentSkill.name}
+                  initial={{ y: 30, opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: -20, opacity: 0 }}
+                  transition={{ duration: 0.3, ease }}
+                >
+                  {currentSkill.name}
+                </motion.h3>
+              </AnimatePresence>
 
-              <div>
+              <div key={currentSkill.name}>
                 {currentSkill.items.map((item, index) => (
-                  <span
+                  <motion.span
                     key={item}
-                    style={{
-                      transform: `rotate(${
-                        index % 2 ? "-2deg" : "2deg"
-                      })`,
-                    }}
+                    drag
+                    dragSnapToOrigin
+                    dragElastic={0.6}
+                    whileDrag={{ scale: 1.15, zIndex: 3 }}
+                    whileHover={{ y: -4, rotate: 0 }}
+                    data-cursor="Drag"
+                    initial={{ opacity: 0, y: 30, scale: 0.7, rotate: index % 2 ? -2 : 2 }}
+                    animate={{ opacity: 1, y: 0, scale: 1, rotate: index % 2 ? -2 : 2 }}
+                    transition={{ type: "spring", stiffness: 380, damping: 20, delay: index * 0.04 }}
                   >
                     {item}
-                  </span>
+                  </motion.span>
                 ))}
               </div>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         </div>
       </section>
 
@@ -688,24 +942,31 @@ export default function Home() {
         <div className="section-number">03 / EXPERIENCE</div>
 
         <div className="work-title">
-          <h2>
-            MY PATH
-            <br />
-            ISN’T LINEAR.
-            <br />
-            <em>IT’S CONNECTED.</em>
-          </h2>
+          <Reveal>
+            <h2>
+              MY PATH
+              <br />
+              ISN’T LINEAR.
+              <br />
+              <em>IT’S CONNECTED.</em>
+            </h2>
+          </Reveal>
 
-          <p>
+          <motion.p
+            initial={{ opacity: 0, y: 30 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true }}
+            transition={{ duration: 0.8, delay: 0.2, ease }}
+          >
             Each role gave me a new way to see the same thing:
             the real work is translating between people, data
             and systems.
-          </p>
+          </motion.p>
         </div>
 
-        <div className="job-list">
+        <Stagger className="job-list">
           {jobs.map((job, index) => (
-            <article key={`${job.company}-${job.date}`}>
+            <motion.article key={`${job.company}-${job.date}`} variants={staggerItem}>
               <span className="job-no">0{index + 1}</span>
 
               <p className="date">{job.date}</p>
@@ -717,46 +978,45 @@ export default function Home() {
                 <p>{job.description}</p>
               </div>
 
-              <i aria-hidden="true">↗</i>
-            </article>
+              {job.certificate ? (
+                <a
+                  className="job-proof"
+                  href={job.certificate}
+                  target="_blank"
+                  rel="noreferrer"
+                  data-cursor="Certificate"
+                  aria-label={`Open the ${job.company} certificate (PDF)`}
+                >
+                  <span>CERTIFICATE</span>
+                  <i aria-hidden="true">↗</i>
+                </a>
+              ) : (
+                <span />
+              )}
+            </motion.article>
           ))}
-        </div>
+        </Stagger>
       </section>
 
-      <section className="projects" id="projects">
-        <div className="section-number">
-          04 / SELECTED PROJECTS
-        </div>
+      <ProjectsShowcase
+        projects={projects}
+        marks={projectMarks}
+        heading={
+          <>
+            <div className="section-number">
+              04 / SELECTED PROJECTS
+            </div>
 
-        <h2>
-          PROOF, NOT
-          <br />
-          <em>POSTURING.</em>
-        </h2>
-
-        <div className="project-grid">
-          {projects.map((project, index) => (
-            <article
-              key={project.title}
-              className={`project p${index}`}
-            >
-              <span>{project.number}</span>
-
-              <div
-                className="project-mark"
-                aria-hidden="true"
-              >
-                {projectMarks[index]}
-              </div>
-
-              <h3>{project.title}</h3>
-              <p>{project.description}</p>
-              <small>{project.technologies}</small>
-              <b>{project.result}</b>
-            </article>
-          ))}
-        </div>
-      </section>
+            <Reveal>
+              <h2>
+                PROOF, NOT
+                <br />
+                <em>POSTURING.</em>
+              </h2>
+            </Reveal>
+          </>
+        }
+      />
 
       <section className="play" id="play">
         <div className="section-number">
@@ -764,72 +1024,31 @@ export default function Home() {
         </div>
 
         <div className="play-head">
-          <h2>
-            ASK MY
-            <br />
-            <em>PORTFOLIO.</em>
-          </h2>
+          <Reveal>
+            <h2>
+              ASK MY
+              <br />
+              <em>PORTFOLIO.</em>
+            </h2>
+          </Reveal>
 
           <p>
-            Not a chatbot. A tiny visual metaphor for how I
-            build retrieval systems: question → context →
-            grounded response.
+            Not a chatbot. A tiny retrieval system running in
+            your browser, the same shape as the ones I build:
+            question → context → grounded response. If nothing
+            relevant is found, it says so instead of making
+            things up.
           </p>
         </div>
 
-        <div className="query-machine">
-          <div className="query-left">
-            <label>DROP A QUESTION</label>
-
-            <button
-              type="button"
-              onClick={() =>
-                setIsPlaying((current) => !current)
-              }
-            >
-              {isPlaying
-                ? "RESET THE SYSTEM"
-                : "WHAT DO YOU BUILD?"}{" "}
-              <b>↗</b>
-            </button>
-
-            <span>TRY THE BUTTON</span>
-          </div>
-
-          <div
-            className={[
-              "machine-result",
-              isPlaying ? "running" : "",
-            ]
-              .filter(Boolean)
-              .join(" ")}
-            aria-live="polite"
-          >
-            {isPlaying ? (
-              <>
-                <i>01 / CONTEXT FOUND</i>
-
-                <strong>
-                  I build AI systems that turn fragmented
-                  information into fast, trustworthy
-                  decisions—then make them feel simple enough
-                  to use.
-                </strong>
-
-                <em>
-                  SOURCES: RAG · GRAPH RAG · FULL-STACK GENAI ·
-                  HUMAN-CENTRED UX
-                </em>
-              </>
-            ) : (
-              <p>
-                Waiting for a question.
-                <br />
-                The system is warm.
-              </p>
-            )}
-          </div>
-        </div>
+        <motion.div
+          initial={{ opacity: 0, y: 60 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.2 }}
+          transition={{ duration: 0.9, ease }}
+        >
+          <AskPortfolio jobs={jobs} projects={projects} skills={skills} />
+        </motion.div>
       </section>
 
       <section className="education">
@@ -839,59 +1058,66 @@ export default function Home() {
             <br />
           </span>
 
-          <h2>
-            CURIOUS
-            <br />
-            BY <em>DEFAULT.</em>
-          </h2>
+          <Reveal>
+            <h2>
+              CURIOUS
+              <br />
+              BY <em>DEFAULT.</em>
+            </h2>
+          </Reveal>
         </div>
 
-        <div className="edu-list">
-          <article>
+        <Stagger className="edu-list">
+          <motion.article variants={staggerItem}>
             <p>2022 — 2026</p>
             <h3>M.Sc. Computer Science</h3>
             <b>
               Universität Paderborn · AI & Software
               Engineering · current grade 2.0
             </b>
-          </article>
+          </motion.article>
 
-          <article>
+          <motion.article variants={staggerItem}>
             <p>2017 — 2021</p>
             <h3>B.Tech. Information Technology</h3>
             <b>
               BPIT / Guru Gobind Singh Indraprastha University
               · grade 1.6 German equivalent
             </b>
-          </article>
-        </div>
+          </motion.article>
+        </Stagger>
       </section>
 
       <footer>
         <p>READY FOR THE NEXT INTERESTING PROBLEM.</p>
 
-        <a href="mailto:niharikaaggarwal7@gmail.com">
-          niharikaaggarwal7@gmail.com <b>↗</b>
-        </a>
+        <Magnetic strength={0.15}>
+          <a href="mailto:niharikaaggarwal7@gmail.com" data-cursor="Email">
+            niharikaaggarwal7@gmail.com <b>↗</b>
+          </a>
+        </Magnetic>
 
         <div>
           <a
             href="https://linkedin.com/in/niharika8399"
             target="_blank"
             rel="noreferrer"
+            className="roll-link"
           >
-            LINKEDIN
+            <span data-text="LINKEDIN">LINKEDIN</span>
           </a>
 
           <a
             href="https://github.com/niharika830"
             target="_blank"
             rel="noreferrer"
+            className="roll-link"
           >
-            GITHUB
+            <span data-text="GITHUB">GITHUB</span>
           </a>
         </div>
       </footer>
     </main>
+    </MotionConfig>
   );
 }
