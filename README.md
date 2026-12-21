@@ -1,108 +1,211 @@
-# vinext-starter
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+# Niharika Aggarwal — Interactive 3D Portfolio
 
-## Prerequisites
+**An interactive developer portfolio exploring the intersection of artificial intelligence, creative engineering, and modern web development.**
 
-- Node.js `>=22.13.0`
-- Linux with `flock`, `curl`, and GNU `timeout`
+[![Live Portfolio](https://img.shields.io/badge/Live_Portfolio-Visit_Website-000000?style=for-the-badge&logo=vercel)](https://niharika-3-d-portfolio.vercel.app)
+[![GitHub](https://img.shields.io/badge/GitHub-Source_Code-181717?style=for-the-badge&logo=github)](https://github.com/niharika830/niharika-3-d-portfolio)
 
-## Sites Lifecycle
+---
 
-The Sites lifecycle CLI runs the locked dependency install before returning this checkout. Edit the source under `app/`, then checkpoint when a coherent milestone is ready to inspect or share. The remote Sites builder runs `npm run build` against the pushed commit. Do not repeat install or build as a normal pre-checkpoint step.
+## 🌐 Live Website
 
-This starter does not use `wrangler.jsonc`.
+**[Explore My Interactive Portfolio](https://niharika-3-d-portfolio.vercel.app)**
 
-`install:ci` is intentionally a single, non-retrying `npm ci`. It refuses a concurrent install for the same project, consumes a matching image-seeded npm cache with `--prefer-offline` while retaining registry fallback for a missing cache object, otherwise downloads and verifies the complete vinext tarball recorded in `package-lock.json`, limits npm to one socket, and terminates a stalled install. `build` applies a short timeout and then validates the Sites artifact. These helpers target Linux and use GNU `timeout`; they are not native macOS scripts.
+---
 
-Scripts that need writable project-scoped home, npm, XDG, and temporary paths use `scripts/sites-env.sh`. The `dev` and `start` scripts honor the caller's runtime environment and keep Wrangler logs inside the checkout. The generated `.sites-runtime/` directory is disposable and ignored by Git.
+## ✨ Overview
 
-## Included Shape
+Welcome to my personal portfolio!
 
-- edit site code under `app/`
-- `app/chatgpt-auth.ts` provides optional dispatch-owned ChatGPT sign-in helpers
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/index.ts` reads the D1 binding from the Cloudflare Worker environment
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+I'm **Niharika Aggarwal**, a Computer Science master's student and aspiring AI Engineer with an interest in Generative AI, intelligent systems, and full-stack development.
 
-## Workspace Auth Headers
+This portfolio is designed as more than a traditional résumé website. It combines expressive visual design, animated interactions, and an engaging presentation of my professional journey.
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
+The goal is to create an evolving digital space where technology, creativity, and engineering meet.
 
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
+---
 
-Treat the full name as optional and fall back to email when it is absent:
+## 🚀 Features
 
-```tsx
-import { headers } from "next/headers";
+- **Interactive Hero Section** — Animated character presentation with selectable professional roles.
+- **Responsive Design** — Layouts optimized for desktop, tablet, and mobile.
+- **About Me** — An introduction to my background and interests.
+- **Technical Skills** — An interactive presentation of engineering capabilities.
+- **Professional Experience** — A timeline of relevant work experience.
+- **Featured Projects** — Selected technical projects and their underlying technologies.
+- **Interactive Playground** — A space for creative technical experiments.
+- **Education** — Academic background and qualifications.
+- **Custom Animations** — Motion effects, hover interactions, and responsive visual elements.
 
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
+---
 
-  const displayName = fullName ?? email;
-  // ...
-}
+## 🛠️ Technology Stack
+
+| Category | Technologies |
+|----------|--------------|
+| Frontend | React 19, TypeScript |
+| Application Framework | Next.js-compatible App Router via Vinext |
+| Build Tooling | Vite 8 |
+| Styling | Tailwind CSS 4, Custom CSS |
+| Animation | Motion, CSS Animations |
+| Deployment Adapter | Nitro |
+| Hosting | Vercel |
+| Version Control | Git, GitHub |
+
+---
+
+## 💻 Getting Started
+
+### Prerequisites
+
+Make sure you have the following installed:
+
+- Node.js 22.13 or later
+- npm
+- Git
+
+### Installation
+
+**1. Clone the repository**
+
+```bash
+git clone https://github.com/niharika830/niharika-3-d-portfolio.git
 ```
 
-## Optional Dispatch-Owned ChatGPT Sign-In
+**2. Navigate to the project directory**
 
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
+```bash
+cd niharika-3-d-portfolio
+```
 
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
+**3. Install dependencies**
 
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
+```bash
+npm install
+```
 
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
+**4. Start the development server**
 
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
+```bash
+npm run dev
+```
 
-## Diagnostic Commands
+**5. Open your browser**
 
-- `npm run install:ci`: perform the one bounded lockfile install
-- `npm run dev`: start the Vite/Vinext development server
-- `npm run build`: build and validate the deployable Sites artifact
-- `npm run start`: start the built Vinext application
-- `npm test`: build, validate, and verify the rendered development-preview metadata
-- `npm run validate:artifact`: recheck an existing artifact's manifest and ESM `default.fetch` export
-- `npm run db:generate`: generate Drizzle migrations after schema changes
+Visit:
 
-Use build and validation commands for targeted diagnosis after a remote failure, not as part of the normal checkpoint path.
+```text
+http://localhost:3000
+```
 
-The timeout defaults can be overridden for a controlled canary with `SITES_INSTALL_TIMEOUT`, `SITES_INSTALL_KILL_AFTER`, `SITES_BUILD_TIMEOUT`, and `SITES_BUILD_KILL_AFTER`. A timeout fails the command; the helpers never retry an unchanged install or build.
+### Production Build
 
-## Learn More
+Generate a Vercel-compatible production build:
 
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+```bash
+npm run build
+```
+
+The Nitro deployment adapter generates the Vercel Build Output API artifacts.
+
+---
+
+## 📁 Project Structure
+
+```text
+niharika-3-d-portfolio/
+├── app/
+│   ├── globals.css
+│   ├── layout.tsx
+│   └── page.tsx
+├── public/
+│   └── ...static assets
+├── vite.config.ts
+├── package.json
+├── package-lock.json
+├── tsconfig.json
+├── .gitignore
+└── README.md
+```
+
+Additional configuration, scripts, and supporting files may be present.
+
+---
+
+## ☁️ Deployment
+
+The portfolio is deployed using **Vercel**, with Vinext and Nitro providing the application build and deployment integration.
+
+**Production Website:**
+
+https://niharika-3-d-portfolio.vercel.app
+
+After connecting the GitHub repository to Vercel, updates to the production branch can trigger automatic deployments.
+
+### Deployment Workflow
+
+Once GitHub and Vercel are connected, future updates can be deployed using:
+
+```bash
+git add .
+git commit -m "Update portfolio"
+git push origin main
+```
+
+Vercel automatically builds and deploys changes pushed to the connected production branch.
+
+---
+
+## 🧠 Future Roadmap
+
+The portfolio is an evolving project. Planned enhancements include:
+
+- [ ] AI-powered portfolio assistant using an LLM
+- [ ] Retrieval-Augmented Generation (RAG) over portfolio and résumé content
+- [ ] Natural-language questions about projects, experience, and technical skills
+- [ ] Additional interactive AI demonstrations
+- [ ] Performance and accessibility improvements
+- [ ] Expanded project case studies
+
+These features are planned and are not represented as completed functionality.
+
+---
+
+## 👩‍💻 About Me
+
+I'm passionate about building practical, intelligent applications that combine AI engineering, modern software development, and thoughtful user experiences.
+
+### Areas of Interest
+
+- Artificial Intelligence and Machine Learning
+- Generative AI and Large Language Models
+- Retrieval-Augmented Generation
+- AI Agents and Intelligent Automation
+- Cloud Computing
+- Full-Stack Software Engineering
+
+I'm particularly interested in opportunities involving **AI Engineering, Generative AI, and applied intelligent systems**.
+
+---
+
+## 📬 Contact
+
+**Niharika Aggarwal**
+
+- **Portfolio:** [niharika-3-d-portfolio.vercel.app](https://niharika-3-d-portfolio.vercel.app)
+- **GitHub:** [github.com/niharika830](https://github.com/niharika830)
+
+---
+
+## 📄 License
+
+Copyright © 2026 Niharika Aggarwal.
+
+No open-source license is currently specified. All rights are reserved unless a license is added to the repository.
+
+---
+
+<p align="center">
+  <strong>Designed and developed by Niharika Aggarwal.</strong>
+</p>
