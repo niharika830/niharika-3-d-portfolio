@@ -1,226 +1,130 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
+import Answer from "@/components/site/Answer";
+import { emit, listen } from "@/lib/bus";
+import { streamAnswer, type ChatError, type Part } from "@/lib/chat-client";
+import { useLang } from "@/lib/i18n";
+import { localAnswer, searchSections, sections } from "@/lib/knowledge";
 
-type Job = { date: string; company: string; role: string; description: string };
-type Project = { number: string; title: string; description: string; technologies: string; result: string };
-type Skill = { name: string; items: readonly string[] | string[]; color: string };
-
-type Chunk = {
-  id: string;
-  source: string;
-  label: string;
-  say: string;
-  terms: Set<string>;
-};
-
-type Stage = "idle" | "embedding" | "retrieving" | "answering" | "done";
-
-const STOP = new Set(
-  "a an and are as at be by can do does for from have how i in is it me my of on or so tell the to was what where which who why with you your about did any".split(" "),
-);
-
-// A tiny synonym table so natural questions still land on the right chunks.
-const SYNONYMS: Record<string, string[]> = {
-  build: ["make", "create", "ship", "develop", "systems"],
-  impact: ["result", "results", "faster", "minutes", "cut", "time", "grade"],
-  worked: ["work", "job", "jobs", "experience", "company", "role", "career"],
-  work: ["job", "experience", "company", "role"],
-  stack: ["tools", "toolkit", "skills", "tech", "technologies"],
-  skills: ["toolkit", "stack", "tools"],
-  thesis: ["master", "masters", "graph", "gen-eamlytics"],
-  study: ["education", "degree", "university", "studied"],
-  studied: ["education", "degree", "university"],
-  education: ["degree", "university", "msc", "btech"],
-  contact: ["email", "hire", "reach", "mail"],
-  hire: ["contact", "email", "available"],
-  ai: ["llm", "rag", "genai", "nlp"],
-  rag: ["retrieval", "llm", "graph"],
-  projects: ["project", "built"],
-};
-
-function tokenize(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[’']/g, "")
-    .split(/[^a-z0-9+-]+/)
-    .filter((word) => word.length > 1 && !STOP.has(word));
-}
-
-function expand(words: string[]) {
-  const out = new Set(words);
-  for (const word of words) for (const extra of SYNONYMS[word] ?? []) out.add(extra);
-  return out;
-}
-
-function buildChunks(jobs: Job[], projects: Project[], skills: Skill[]): Chunk[] {
-  const chunk = (id: string, source: string, label: string, say: string, tags: string) => ({
-    id,
-    source,
-    label,
-    say,
-    terms: new Set([...tokenize(`${label} ${say}`), ...tokenize(tags)]),
-  });
-
-  return [
-    chunk(
-      "about",
-      "ABOUT",
-      "What I build",
-      "I build AI systems that turn fragmented information into fast, trustworthy decisions, then make them feel simple enough to use.",
-      "build make do work genai full-stack engineer who are",
-    ),
-    ...projects.map((project) =>
-      chunk(
-        `project-${project.number}`,
-        `PROJECT ${project.number}`,
-        project.title,
-        `${project.title}: ${project.description} Built with ${project.technologies.replaceAll(" · ", ", ")}. Result: ${project.result}.`,
-        `project projects built impact result ${project.number === "01" ? "thesis master masters" : ""}`,
-      ),
-    ),
-    ...jobs.map((job, index) =>
-      chunk(
-        `job-${index}`,
-        `EXPERIENCE 0${index + 1}`,
-        job.company,
-        `At ${job.company} (${job.date.replace(" — ", "–")}) I worked as ${job.role}. ${job.description}`,
-        "worked work job experience company role career",
-      ),
-    ),
-    ...skills.map((skill) =>
-      chunk(
-        `skill-${skill.name}`,
-        "TOOLKIT",
-        `${skill.name} toolkit`,
-        `For ${skill.name.toLowerCase()} I reach for ${skill.items.join(", ")}.`,
-        "stack tools toolkit skills tech technologies",
-      ),
-    ),
-    chunk(
-      "education",
-      "EDUCATION",
-      "Education",
-      "I’m doing an M.Sc. in Computer Science at Universität Paderborn (AI & Software Engineering), after a B.Tech. in Information Technology from GGSIP University.",
-      "study studied education degree university msc btech",
-    ),
-    chunk(
-      "contact",
-      "CONTACT",
-      "Get in touch",
-      "The quickest way to reach me is niharikaaggarwal7@gmail.com. I’m ready for the next interesting problem.",
-      "contact email hire reach available mail",
-    ),
-  ];
-}
-
-function retrieve(query: string, chunks: Chunk[]) {
-  const words = tokenize(query);
-  const terms = expand(words);
-  const scored = chunks.map((chunk) => {
-    let hits = 0;
-    for (const term of terms) if (chunk.terms.has(term)) hits += words.includes(term) ? 1 : 0.5;
-    const score = terms.size ? hits / Math.sqrt(terms.size * 6) : 0;
-    return { chunk, score: Math.min(0.99, score) };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  return { words, ranking: scored };
-}
+type Message = { role: "user"; text: string } | { role: "assistant"; parts: Part[]; local?: boolean };
 
 const PRESETS = [
-  "What do you build?",
-  "Tell me about your thesis",
-  "What impact have your projects had?",
-  "Where have you worked?",
-  "What’s in your AI stack?",
+  { en: "What’s your strongest RAG project?", de: "Was ist dein stärkstes RAG-Projekt?" },
+  { en: "Have you shipped agents?", de: "Hast du schon Agenten gebaut?" },
+  { en: "Are you available, and where?", de: "Bist du verfügbar, und wo?" },
+  { en: "How do you work in a team?", de: "Wie arbeitest du im Team?" },
+  { en: "What’s your thesis about?", de: "Worum geht es in deiner Masterarbeit?" },
 ];
 
-const THRESHOLD = 0.18;
+const plain = (parts: Part[]) => parts.map((part) => part.text).join("");
 
-export default function AskPortfolio({
-  jobs,
-  projects,
-  skills,
-}: {
-  jobs: Job[];
-  projects: Project[];
-  skills: Skill[];
-}) {
-  const chunks = useMemo(() => buildChunks(jobs, projects, skills), [jobs, projects, skills]);
+/**
+ * The chat. Answers come from /api/chat. If that has no API key or is down,
+ * the built-in keyword search answers instead, so the section always works.
+ */
+export default function AskPortfolio() {
+  const { lang, t, pick } = useLang();
   const [query, setQuery] = useState("");
-  const [asked, setAsked] = useState("");
-  const [stage, setStage] = useState<Stage>("idle");
-  const [result, setResult] = useState<ReturnType<typeof retrieve> | null>(null);
-  const [typed, setTyped] = useState("");
-  const timers = useRef<number[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const log = useRef<HTMLDivElement>(null);
 
-  const top = useMemo(
-    () => (result ? result.ranking.filter((entry) => entry.score >= THRESHOLD).slice(0, 3) : []),
-    [result],
-  );
-  const answer = useMemo(() => {
-    if (!result) return "";
-    if (!top.length)
-      return "I couldn’t find grounded context for that, so I won’t make something up. Try asking about my projects, experience, toolkit or education.";
-    const [best, ...rest] = top;
-    return rest.length
-      ? `${best.chunk.say} Also relevant: ${rest.map((entry) => entry.chunk.label).join(" and ")}.`
-      : best.chunk.say;
-  }, [result, top]);
+  const last = messages[messages.length - 1];
+  const waiting = busy && last?.role === "user";
+  const question = useMemo(() => {
+    const asked = messages.filter((message) => message.role === "user");
+    return asked.length ? asked[asked.length - 1].text : "";
+  }, [messages]);
+  const scores = useMemo(() => new Map(searchSections(question).map((hit) => [hit.section.id, hit.score])), [question]);
+  const cited = new Set(last?.role === "assistant" ? last.parts.flatMap((part) => part.cites.map((cite) => cite.id)) : []);
 
-  const clear = () => {
-    timers.current.forEach((id) => window.clearTimeout(id));
-    timers.current = [];
-  };
-  useEffect(() => clear, []);
+  useEffect(() => () => abort.current?.abort(), []);
 
-  const ask = (text: string) => {
-    const question = text.trim();
-    if (!question) return;
-    clear();
-    setAsked(question);
-    setQuery("");
-    setTyped("");
-    setResult(retrieve(question, chunks));
-    setStage("embedding");
-    timers.current.push(window.setTimeout(() => setStage("retrieving"), 900));
-    timers.current.push(window.setTimeout(() => setStage("answering"), 2300));
-  };
-
-  // Type the answer out once retrieval is done.
+  // Keep the newest text in view inside the chat box.
   useEffect(() => {
-    if (stage !== "answering") return;
-    let index = 0;
-    const id = window.setInterval(() => {
-      index += 2;
-      setTyped(answer.slice(0, index));
-      if (index >= answer.length) {
-        window.clearInterval(id);
-        setStage("done");
+    log.current?.scrollTo({ top: log.current.scrollHeight });
+  }, [messages, busy]);
+
+  const ask = useCallback(
+    async (text: string) => {
+      const asked = text.trim().slice(0, 600);
+      if (!asked || busy) return;
+      const history: Message[] = [...messages, { role: "user", text: asked }];
+      setMessages(history);
+      setQuery("");
+      setNotice(null);
+      setBusy(true);
+      emit("thinking", true);
+
+      const controller = new AbortController();
+      abort.current = controller;
+      let latest: Part[] = [];
+      const error = await streamAnswer(
+        {
+          lang,
+          messages: history
+            .map((message) =>
+              message.role === "user"
+                ? { role: message.role, content: message.text }
+                : { role: message.role, content: plain(message.parts) },
+            )
+            .filter((message) => message.content.trim()),
+        },
+        (parts) => {
+          latest = parts;
+          if (plain(parts)) setMessages([...history, { role: "assistant", parts }]);
+        },
+        controller.signal,
+      );
+      emit("thinking", false);
+      if (controller.signal.aborted) return;
+
+      const notices: Record<ChatError, string> = {
+        not_configured: "",
+        rate_limited: t("That’s a lot of questions! Try again in a few minutes.", "Das waren viele Fragen! Versuch es in ein paar Minuten noch mal."),
+        refused: t("I can’t answer that one. Ask me about my work instead.", "Das kann ich nicht beantworten. Frag mich lieber nach meiner Arbeit."),
+        unavailable: "",
+      };
+      if (error && !plain(latest) && error !== "refused") {
+        setMessages([
+          ...history,
+          {
+            role: "assistant",
+            local: true,
+            parts: localAnswer(asked, lang).map(({ text: say, section }) => ({
+              text: say,
+              cites: section ? [{ id: section.id, quote: "" }] : [],
+            })),
+          },
+        ]);
+      } else if (error === "unavailable") {
+        setNotice(t("The connection dropped before I finished.", "Die Verbindung ist abgebrochen, bevor ich fertig war."));
       }
-    }, 14);
-    return () => window.clearInterval(id);
-  }, [stage, answer]);
+      if (error && notices[error]) setNotice(notices[error]);
+      setBusy(false);
+    },
+    [busy, lang, messages, t],
+  );
+
+  // Other parts of the page (the terminal) can ask too.
+  useEffect(() => listen("ask", ask), [ask]);
 
   const reset = () => {
-    clear();
-    setStage("idle");
-    setResult(null);
-    setAsked("");
-    setTyped("");
+    abort.current?.abort();
+    emit("thinking", false);
+    setMessages([]);
+    setNotice(null);
+    setBusy(false);
   };
-
-  const showScores = stage === "retrieving" || stage === "answering" || stage === "done";
-  const scoreFor = (id: string) => result?.ranking.find((entry) => entry.chunk.id === id)?.score ?? 0;
-  const isTop = (id: string) => top.some((entry) => entry.chunk.id === id);
-  // Show the six most relevant chunks plus a few others as the "index".
-  const visible = result ? result.ranking.slice(0, 8).map((entry) => entry.chunk) : chunks.slice(0, 8);
 
   return (
     <div className="ask">
       <div className="ask-input">
-        <label htmlFor="ask-q">01 / DROP A QUESTION</label>
+        <label htmlFor="ask-q">{t("Your question", "Deine Frage")}</label>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -230,115 +134,89 @@ export default function AskPortfolio({
           <input
             id="ask-q"
             value={query}
+            maxLength={600}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Ask anything about Niharika…"
+            placeholder={t("Type a question…", "Deine Frage…")}
             autoComplete="off"
-            data-cursor="Type"
           />
-          <button type="submit" data-cursor="Ask">
-            ASK <b>↗</b>
+          <button type="submit" disabled={busy} data-cursor={t("Ask", "Fragen")}>
+            {t("Ask", "Fragen")}
           </button>
         </form>
         <div className="ask-presets">
           {PRESETS.map((preset) => (
-            <button key={preset} type="button" onClick={() => ask(preset)}>
-              {preset}
+            <button key={preset.en} type="button" disabled={busy} onClick={() => ask(pick(preset))}>
+              {pick(preset)}
             </button>
           ))}
         </div>
+        <p className="ask-privacy">
+          {t(
+            "This is an AI trained on my CV, not me. Questions go to an open AI model at Groq, a US company, so please leave out private details.",
+            "Hier antwortet eine KI auf Basis meines Lebenslaufs, nicht ich. Fragen gehen an ein offenes KI-Modell bei Groq, einem US-Anbieter, also bitte nichts Privates eingeben.",
+          )}
+        </p>
+      </div>
 
-        <div className="ask-pipeline" aria-hidden="true">
-          {(["embedding", "retrieving", "answering"] as const).map((step, index) => {
-            const order = ["idle", "embedding", "retrieving", "answering", "done"];
-            const reached = order.indexOf(stage) >= order.indexOf(step);
-            const active = stage === step;
+      <div className="ask-index">
+        <label>{t("What I answer from", "Meine Quellen")}</label>
+        <div className={`ask-chunks${waiting ? " scanning" : ""}`}>
+          {sections.map((section) => {
+            const hit = cited.has(section.id);
+            const dim = messages.length > 0 && !waiting && !hit;
+            const score = hit ? 1 : question ? (scores.get(section.id) ?? 0) : 0;
             return (
-              <span key={step} className={`${reached ? "reached" : ""} ${active ? "active" : ""}`}>
-                0{index + 1} {step === "embedding" ? "EMBED" : step === "retrieving" ? "RETRIEVE" : "GROUND"}
-              </span>
+              <a
+                key={section.id}
+                href={`#${section.anchor}`}
+                className={`ask-chunk${hit ? " hit" : ""}${dim ? " dim" : ""}`}
+                aria-label={`${pick(section.source)}: ${pick(section.label)}`}
+              >
+                <small>{pick(section.source)}</small>
+                <strong>{pick(section.label)}</strong>
+                <motion.i initial={false} animate={{ scaleX: score }} transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }} />
+              </a>
             );
           })}
         </div>
       </div>
 
-      <div className="ask-index">
-        <label>02 / KNOWLEDGE INDEX</label>
-        <AnimatePresence>
-          {stage === "embedding" && result && (
-            <motion.div className="ask-tokens" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              {(result.words.length ? result.words : ["…"]).map((word, index) => (
-                <motion.span
-                  key={`${word}-${index}`}
-                  initial={{ y: 20, opacity: 0, scale: 0.6 }}
-                  animate={{ y: 0, opacity: 1, scale: 1 }}
-                  transition={{ delay: index * 0.08, type: "spring", stiffness: 400, damping: 18 }}
-                >
-                  {word}
-                  <i>[{(((word.charCodeAt(0) * 37) % 97) / 100).toFixed(2)}]</i>
-                </motion.span>
-              ))}
-            </motion.div>
+      <div className="ask-answer">
+        <label>{t("The conversation", "Das Gespräch")}</label>
+        <div className="ask-log" ref={log} aria-live="polite" aria-busy={busy} tabIndex={0}>
+          {!messages.length && (
+            <p className="ask-wait">
+              {t("Ask me something.", "Frag mich etwas.")}
+              <br />
+              {t("I’ll show my sources.", "Ich zeige meine Quellen.")}
+            </p>
           )}
-        </AnimatePresence>
-        <motion.div className={`ask-chunks${stage === "retrieving" ? " scanning" : ""}`} layout>
-          {visible.map((chunk) => {
-            const score = scoreFor(chunk.id);
-            const hit = showScores && isTop(chunk.id);
-            const dim = showScores && !hit;
-            return (
-              <motion.div
-                layout
-                key={chunk.id}
-                className={`ask-chunk${hit ? " hit" : ""}${dim ? " dim" : ""}`}
-                transition={{ type: "spring", stiffness: 260, damping: 26 }}
-              >
-                <small>{chunk.source}</small>
-                <strong>{chunk.label}</strong>
-                <div className="ask-score">
-                  <motion.i
-                    initial={false}
-                    animate={{ scaleX: showScores ? score : 0 }}
-                    transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
-                  />
-                  <em>{showScores ? score.toFixed(2) : "—"}</em>
-                </div>
-              </motion.div>
-            );
-          })}
-        </motion.div>
-      </div>
-
-      <div className={`ask-answer${stage === "idle" ? "" : " running"}`} aria-live="polite">
-        <label>03 / GROUNDED RESPONSE</label>
-        {stage === "idle" ? (
-          <p className="ask-wait">
-            Waiting for a question.
-            <br />
-            The system is warm.
-          </p>
-        ) : (
-          <>
-            <p className="ask-q">“{asked}”</p>
-            {stage === "embedding" || stage === "retrieving" ? (
-              <p className="ask-thinking">
-                {stage === "embedding" ? "Embedding the question" : "Searching the index"}
-                <span className="dots" />
+          {messages.map((message, index) =>
+            message.role === "user" ? (
+              <p key={index} className="ask-q">
+                {message.text}
               </p>
             ) : (
-              <strong>
-                {typed}
-                {stage === "answering" && <span className="caret" />}
-              </strong>
-            )}
-            {stage === "done" && (
-              <motion.div className="ask-sources" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-                <em>SOURCES: {top.length ? top.map((entry) => entry.chunk.source).join(" · ") : "NONE FOUND"}</em>
-                <button type="button" onClick={reset}>
-                  RESET ↺
-                </button>
-              </motion.div>
-            )}
-          </>
+              <div key={index}>
+                <Answer parts={message.parts} busy={busy && index === messages.length - 1} />
+                {message.local && (
+                  <small className="ask-local">{t("Answered by the built-in search", "Beantwortet von der eingebauten Suche")}</small>
+                )}
+              </div>
+            ),
+          )}
+          {waiting && (
+            <p className="ask-thinking">
+              {t("Thinking", "Ich denke nach")}
+              <span className="dots" />
+            </p>
+          )}
+          {notice && <p className="ask-notice">{notice}</p>}
+        </div>
+        {messages.length > 0 && (
+          <button type="button" className="ask-reset" onClick={reset}>
+            {t("Start over", "Neu starten")}
+          </button>
         )}
       </div>
     </div>

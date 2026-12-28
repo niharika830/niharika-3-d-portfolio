@@ -10,6 +10,7 @@ import {
   type MotionValue,
   type TargetAndTransition,
 } from "motion/react";
+import { useLang } from "@/lib/i18n";
 
 export type CharacterRole =
   | "systems"
@@ -201,6 +202,7 @@ function FloatingProp({ prop, lookX, lookY }: { prop: Prop; lookX: MotionValue<n
 }
 
 export default function AnimatedCharacter({ role, lookX, lookY }: Props) {
+  const { t } = useLang();
   const mode: Mode = role ?? "idle";
   const rig = RIGS[mode];
   const alt = role === null ? "Niharika in idle mode" : `Niharika in ${role} mode`;
@@ -293,7 +295,7 @@ export default function AnimatedCharacter({ role, lookX, lookY }: Props) {
         <motion.div
           className="figure-stage"
           style={{ rotateY, rotateX, rotate: lean, transformPerspective: 1000 }}
-          data-cursor="Hi!"
+          data-cursor={t("Hi!", "Hallo!")}
           onClick={() => body.start({ y: [0, -10, 0, -3, 0], transition: { duration: 0.6, ease: "easeOut" } })}
         >
           <motion.div className="figure-body" animate={body}>

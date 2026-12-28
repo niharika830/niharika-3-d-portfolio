@@ -91,3 +91,4 @@ Desktop.ini
 
 # Local overrides
 *.local
+.env.local

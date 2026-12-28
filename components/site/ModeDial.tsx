@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { animate, motion, useMotionValue } from "motion/react";
+import { useLang } from "@/lib/i18n";
 
 /** Angle of each stop on the dial, left to right. */
 const STOPS = [-120, -60, 0, 60, 120];
@@ -26,6 +27,7 @@ export default function ModeDial({
   colors: string[];
   onChange: (index: number) => void;
 }) {
+  const { t } = useLang();
   const knob = useRef<HTMLDivElement>(null);
   const rotation = useMotionValue(STOPS[index]);
   const dragging = useRef(false);
@@ -110,7 +112,7 @@ export default function ModeDial({
           onPointerCancel={onUp}
           whileHover={{ scale: 1.04 }}
           whileTap={{ scale: 0.97 }}
-          data-cursor="Turn me"
+          data-cursor={t("Turn me", "Dreh mich")}
           role="slider"
           aria-label="Mode dial"
           aria-valuemin={0}
@@ -119,12 +121,10 @@ export default function ModeDial({
           aria-valuetext={labels[index]}
         >
           <b className="mode-dial-notch" />
-          <em />
         </motion.div>
       </div>
       <p className="mode-dial-caption">
-        <span>TURN THE DIAL</span>
-        <strong>{labels[index]}</strong>
+        {t("Turn the dial", "Dreh am Regler")}
       </p>
     </div>
   );

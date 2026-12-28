@@ -1,178 +1,152 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "motion/react";
+import { projects, type ProjectEntry } from "@/content/site";
+import { useLang } from "@/lib/i18n";
+import { trackOpen } from "@/lib/track";
 
-export type Project = {
-  number: string;
-  title: string;
-  description: string;
-  technologies: string;
-  result: string;
-  stat: string;
-  statLabel: string;
-};
-
-const ease = [0.22, 1, 0.36, 1] as const;
-
-const palettes = [
-  { bg: "#f6f4ed", fg: "#131312", line: "#131312" },
-  { bg: "#171715", fg: "#f6f4ed", line: "#f6f4ed" },
-  { bg: "#ff866d", fg: "#131312", line: "#131312" },
-  { bg: "#9fc5ff", fg: "#131312", line: "#131312" },
-];
-
-/** The detailed card for one project: glyph, headline stat, story and stack. */
-function ProjectCard({ project, index, mark }: { project: Project; index: number; mark: string }) {
-  const palette = palettes[index % palettes.length];
-  return (
-    <div
-      className="showcase-card"
-      style={{ "--card-bg": palette.bg, "--card-fg": palette.fg, "--card-line": palette.line } as React.CSSProperties}
-    >
-      <div className="showcase-card-top">
-        <span>PROJECT {project.number}</span>
-        <motion.span
-          className="showcase-mark"
-          initial={{ rotate: -90, scale: 0.4, opacity: 0 }}
-          animate={{ rotate: 0, scale: 1, opacity: 1 }}
-          transition={{ duration: 0.7, ease }}
-          aria-hidden="true"
-        >
-          {mark}
-        </motion.span>
-      </div>
-
-      <motion.div
-        className="showcase-stat"
-        initial={{ y: 40, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        transition={{ duration: 0.6, delay: 0.1, ease }}
-      >
-        <strong>{project.stat}</strong>
-        <span>{project.statLabel}</span>
-      </motion.div>
-
-      <div className="showcase-body">
-        <h3>{project.title}</h3>
-        <p>{project.description}</p>
-        <ul>
-          {project.technologies.split(" · ").map((tech, techIndex) => (
-            <motion.li
-              key={tech}
-              initial={{ y: 12, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ duration: 0.4, delay: 0.25 + techIndex * 0.05, ease }}
-            >
-              {tech}
-            </motion.li>
+/** A small picture drawn from the project's own number. */
+function Picture({ slug }: { slug: string }) {
+  const { t } = useLang();
+  const bars = (rows: [string, string, number][]) => (
+    <div className="pic-bars">
+      {rows.map(([label, value, width]) => (
+        <p key={label}>
+          <span>{label}</span>
+          <i style={{ width: `${width}%` }} />
+          <b>{value}</b>
+        </p>
+      ))}
+    </div>
+  );
+  switch (slug) {
+    case "gen-eamlytics":
+      return (
+        <div className="pic-scale">
+          <i style={{ left: `${((1.7 - 1) / 4) * 100}%` }} />
+          {[
+            t("1 best", "1 beste"),
+            "2",
+            "3",
+            "4",
+            t("5 fail", "5"),
+          ].map((mark) => (
+            <span key={mark}>{mark}</span>
+          ))}
+        </div>
+      );
+    case "slide-retrieval":
+      return bars([
+        [t("Before", "Vorher"), "45 min", 74],
+        [t("After", "Nachher"), "15 min", 74 / 3],
+      ]);
+    case "product-intelligence":
+      return bars([
+        [t("Before", "Vorher"), "8–10 min", 74],
+        [t("After", "Nachher"), "< 30 s", 74 / 18],
+      ]);
+    case "ai4se":
+      return (
+        <div className="pic-team">
+          {Array.from({ length: 18 }, (_, index) => (
+            <i key={index} />
+          ))}
+        </div>
+      );
+    case "nexusai":
+      return (
+        <ul className="pic-agents">
+          {[
+            t("Orchestration", "Orchestrierung"),
+            "RAG",
+            t("Data", "Daten"),
+            "Reasoning",
+            "Compliance",
+          ].map((agent) => (
+            <li key={agent}>{agent}</li>
           ))}
         </ul>
-        <b>{project.result}</b>
+      );
+    default:
+      return null;
+  }
+}
+
+function Detail({ project }: { project: ProjectEntry }) {
+  const { pick } = useLang();
+  return (
+    <div className="project-detail">
+      <div className="project-figure">
+        <strong>{project.stat}</strong>
+        <span>{pick(project.statLabel)}</span>
+        <Picture slug={project.slug} />
+      </div>
+      <div className="project-text">
+        <p className="project-lead">{pick(project.description)}</p>
+        <ul>
+          {project.bullets.map((bullet) => (
+            <li key={bullet.en}>{pick(bullet)}</li>
+          ))}
+        </ul>
+        <p className="project-meta">
+          {pick(project.context)}
+          <br />
+          {project.technologies.replaceAll(" · ", ", ")}
+        </p>
+        {project.link && (
+          <a href={project.link} target="_blank" rel="noreferrer" onClick={() => trackOpen("project", `${project.slug}-github`)}>
+            GitHub
+          </a>
+        )}
       </div>
     </div>
   );
 }
 
-/** One entry in the scrolling index. Reports itself as active when it crosses the middle of the screen. */
-function IndexItem({
-  project,
-  index,
-  mark,
-  active,
-  onActive,
-}: {
-  project: Project;
-  index: number;
-  mark: string;
-  active: boolean;
-  onActive: (index: number) => void;
-}) {
-  const ref = useRef<HTMLLIElement>(null);
-  const inView = useInView(ref, { margin: "-45% 0px -45% 0px" });
+/** The projects as a list of titles. One is open at a time, on the colour of the current mode. */
+export default function ProjectsShowcase() {
+  const { pick } = useLang();
+  const [open, setOpen] = useState<string | null>(projects[0].slug);
 
+  // Count a project as opened when someone stays on it for three seconds.
+  const list = useRef<HTMLDivElement>(null);
+  const reading = useInView(list, { margin: "-45% 0px -45% 0px" });
   useEffect(() => {
-    if (inView) onActive(index);
-  }, [inView, index, onActive]);
+    if (!reading || !open) return;
+    const timer = window.setTimeout(() => trackOpen("project", open), 3000);
+    return () => window.clearTimeout(timer);
+  }, [reading, open]);
 
   return (
-    <li ref={ref} className={`showcase-item${active ? " active" : ""}`}>
-      <button
-        type="button"
-        onClick={() => {
-          onActive(index);
-          ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-        }}
-      >
-        <span>{project.number}</span>
-        <h3>{project.title}</h3>
-        <p>{project.description}</p>
-      </button>
-      {/* Phones: the card sits right under its title instead of in a sticky panel. */}
-      <div className="showcase-inline">
-        <ProjectCard project={project} index={index} mark={mark} />
-      </div>
-    </li>
-  );
-}
-
-/**
- * Selected projects as a scrolling index on the left and a sticky detail
- * card on the right that swaps as each project reaches the middle of the screen.
- */
-export default function ProjectsShowcase({
-  projects,
-  marks,
-  heading,
-}: {
-  projects: Project[];
-  marks: string[];
-  heading: ReactNode;
-}) {
-  const [active, setActive] = useState(0);
-  const project = projects[active];
-
-  return (
-    <section className="projects" id="projects">
-      {heading}
-
-      <div className="showcase">
-        <ol className="showcase-list">
-          {projects.map((item, index) => (
-            <IndexItem
-              key={item.title}
-              project={item}
-              index={index}
-              mark={marks[index]}
-              active={active === index}
-              onActive={setActive}
-            />
-          ))}
-        </ol>
-
-        <div className="showcase-stage">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={project.title}
-              initial={{ clipPath: "inset(0 0 100% 0)" }}
-              animate={{ clipPath: "inset(0 0 0% 0)" }}
-              exit={{ clipPath: "inset(100% 0 0 0)" }}
-              transition={{ duration: 0.5, ease }}
-            >
-              <ProjectCard project={project} index={active} mark={marks[active]} />
-            </motion.div>
-          </AnimatePresence>
-
-          <div className="showcase-dots" aria-hidden="true">
-            <span>
-              {String(active + 1).padStart(2, "0")} / {String(projects.length).padStart(2, "0")}
-            </span>
-            {projects.map((item, index) => (
-              <i key={item.title} className={index === active ? "on" : ""} />
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
+    <div className="project-list" ref={list}>
+      {projects.map((project) => {
+        const active = open === project.slug;
+        return (
+          <article key={project.slug} className={active ? "open" : ""}>
+            <h3>
+              <button type="button" aria-expanded={active} aria-controls={`project-${project.slug}`} onClick={() => setOpen(active ? null : project.slug)}>
+                <span>{project.title}</span>
+                <small>{active ? "" : pick(project.result)}</small>
+              </button>
+            </h3>
+            <AnimatePresence initial={false}>
+              {active && (
+                <motion.div
+                  id={`project-${project.slug}`}
+                  className="project-fold"
+                  initial={{ height: 0 }}
+                  animate={{ height: "auto" }}
+                  exit={{ height: 0 }}
+                  transition={{ duration: 0.45, ease: [0.6, 0, 0.2, 1] }}
+                >
+                  <Detail project={project} />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </article>
+        );
+      })}
+    </div>
   );
 }
